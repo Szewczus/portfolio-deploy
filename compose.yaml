@@ -1,0 +1,70 @@
+name: portfolio
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: portfolio-db
+    environment:
+      POSTGRES_DB: portfolio
+      POSTGRES_USER: ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      # -h forces TCP, which is closed while the image is still initialising the database
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+
+  # Test mailbox, catches emails locally: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    container_name: portfolio-mailpit
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+  app:
+    build: ../portfolio_backend
+    image: portfolio-backend
+    container_name: portfolio-backend
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/portfolio
+      DB_USERNAME: ${DB_USERNAME:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_STARTTLS_REQUIRED: ${MAIL_STARTTLS_REQUIRED:-false}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-portfolio@localhost}
+      CONTACT_MAIL_TO: ${CONTACT_MAIL_TO:-owner@localhost}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  # Website: http://localhost:3000
+  frontend:
+    build: ../portfolio_frontend
+    image: portfolio-frontend
+    container_name: portfolio-frontend
+    environment:
+      BACKEND_URL: http://app:8080
+    ports:
+      - "127.0.0.1:3000:80"
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  db-data:
+    name: portfolio-db-data
