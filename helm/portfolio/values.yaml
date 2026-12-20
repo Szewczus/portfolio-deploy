@@ -1,0 +1,8 @@
+frontend:
+  image: portfolio-frontend:latest
+  replicas: 1
+postgres:
+  image: postgres:18-alpine
+  storage: 1Gi
+secrets:
+  dbPassword: ""
