@@ -1,0 +1,13 @@
+Portfolio {{ .Chart.AppVersion }} – release "{{ .Release.Name }}", namespace "{{ .Release.Namespace }}"
+
+Strona:   http://{{ .Values.ingress.host }}
+Health:   http://{{ .Values.ingress.host }}/api/health
+          (lokalnie potrzebny "minikube tunnel" w osobnym oknie)
+
+Pody:     kubectl get pods -n {{ .Release.Namespace }}
+Logi:     kubectl logs -n {{ .Release.Namespace }} -l app.kubernetes.io/component=backend
+Baza:     kubectl port-forward -n {{ .Release.Namespace }} statefulset/{{ .Release.Name }}-db 5433:5432
+{{- if .Values.mailpit.enabled }}
+Mailpit:  kubectl port-forward -n {{ .Release.Namespace }} service/{{ .Release.Name }}-mailpit 8025:8025
+          potem http://localhost:8025
+{{- end }}
