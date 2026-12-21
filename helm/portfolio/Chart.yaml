@@ -1,3 +1,6 @@
 apiVersion: v2
 name: portfolio
-version: 0.1.0
+description: Portfolio - frontend (React), backend (Spring Boot), PostgreSQL
+type: application
+version: 0.1.0 # wersja chartu: zmieniasz, gdy zmieniasz pliki w helm/
+appVersion: "1.0.0"   # wersja aplikacji: tylko informacja, widać ją w helm list

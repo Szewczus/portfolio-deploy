@@ -1,14 +1,33 @@
+# Domena, pod którą widać stronę (Ingress)
+ingress:
+  host: portfolio.local
+
 frontend:
-  image: portfolio-frontend:latest
+  image: portfolio-frontend:latest  # deploy.ps1 podmienia przez --set
   replicas: 1
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { memory: 64Mi }
+backend:
+  image: portfolio-backend:latest # deploy.ps1 podmienia przez --set
+  replicas: 1
+  resources:
+    requests: { cpu: 100m, memory: 320Mi }
+    limits: { memory: 768Mi }
+
 postgres:
   image: postgres:18-alpine
   storage: 1Gi
-secrets:
-  dbPassword: ""
-backend:
-  image: portfolio-backend:latest
-  replicas: 1
----
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+# Testowa skrzynka pocztowa; na produkcji: false i prawdziwy serwer SMTP
 mailpit:
   enabled: true
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { memory: 64Mi }
+# Hasła: NIE wpisuj tutaj, tylko w values-local.yaml (jest w .gitignore)
+secrets:
+  dbPassword: ""

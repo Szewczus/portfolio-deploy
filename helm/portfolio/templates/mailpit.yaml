@@ -2,20 +2,24 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: "{{ .Release.Name }}-mailpit"
+  name: {{ .Release.Name }}-mailpit
+  labels:
+    {{- include "portfolio.labels" (dict "root" . "component" "mailpit") | nindent 4 }}
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: mailpit
+      {{- include "portfolio.selectorLabels" (dict "root" . "component" "mailpit") | nindent 6 }}
   template:
     metadata:
       labels:
-        app: mailpit
+        {{- include "portfolio.labels" (dict "root" . "component" "mailpit") | nindent 8 }}
     spec:
       containers:
         - name: mailpit
           image: axllent/mailpit:v1.35.1
+          resources:
+            {{- toYaml .Values.mailpit.resources | nindent 12 }}
           ports:
             - containerPort: 1025
             - containerPort: 8025
@@ -23,13 +27,15 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: "{{ .Release.Name }}-mailpit"
+  name: {{ .Release.Name }}-mailpit
+  labels:
+    {{- include "portfolio.labels" (dict "root" . "component" "mailpit") | nindent 4 }}
 spec:
   selector:
-    app: mailpit
+    {{- include "portfolio.selectorLabels" (dict "root" . "component" "mailpit") | nindent 4 }}
   ports:
     - name: smtp
       port: 1025
     - name: web
       port: 8025
-{{- end }}
+  {{- end }}

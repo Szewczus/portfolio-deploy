@@ -287,3 +287,433 @@ Wklej mi wynik kubectl get pods -n portfolio, a w razie problemów także logi b
 
 ---
 powershell -ExecutionPolicy Bypass -File C:\Users\ewus9\IdeaProjects\PORTFOLIO\portfolio_deploy\deploy.ps1 -> uruchimienie całościowego skryptu
+
+Krok 5: Ingress, czyli adres http://portfolio.local
+
+Ingress przyjmuje ruch z zewnątrz i kieruje go według ścieżki:
+http://portfolio.local/      → Service portfolio-frontend
+http://portfolio.local/api/… → Service portfolio-backend
+
+5.1. Włącz Ingress Controller w minikube. To program, który czyta reguły Ingressu i faktycznie przekazuje ruch. Bez niego Ingress nic nie robi.
+minikube addons enable ingress
+kubectl get pods -n ingress-nginx
+Poczekaj, aż pod ingress-nginx-controller-... będzie 1/1 Running.
+
+5.2. Dopisz do values.yaml:
+ingress:
+host: portfolio.local
+
+5.3. Utwórz templates/ingress.yaml:
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+name: "{{ .Release.Name }}"
+spec:
+ingressClassName: nginx
+rules:
+- host: "{{ .Values.ingress.host }}"
+http:
+paths:
+- path: /api
+pathType: Prefix
+backend:
+service:
+name: "{{ .Release.Name }}-backend"
+port:
+number: 8080
+- path: /
+pathType: Prefix
+backend:
+service:
+name: "{{ .Release.Name }}-frontend"
+port:
+number: 80
+- ingressClassName: nginx: który Ingress Controller ma obsłużyć te reguły. W minikube to nginx.
+- host: Ingress reaguje tylko na zapytania z tą nazwą domeny.
+- pathType: Prefix: /api pasuje też do /api/skills czy /api/contact. Przy kilku pasujących ścieżkach wygrywa dłuższa, więc /api/... trafi do backendu, a reszta do frontendu.
+- port.number: port Service'u, a nie kontenera.
+
+5.4. Wdróż:
+powershell -ExecutionPolicy Bypass -File C:\Users\ewus9\IdeaProjects\PORTFOLIO\portfolio_deploy\deploy.ps1
+kubectl get ingress -n portfolio
+
+5.5. Skieruj portfolio.local na swój komputer. Otwórz Notatnik jako administrator, wczytaj C:\Windows\System32\drivers\etc\hosts i dopisz na końcu:
+127.0.0.1 portfolio.local
+portfolio.local nie jest prawdziwą domeną w internecie. Ten wpis mówi Windowsowi, że ta nazwa to Twój komputer.
+
+5.6. Otwórz tunel do minikube w osobnym oknie PowerShell i zostaw go włączonego:
+minikube tunnel
+Minikube działa w Dockerze, więc na Windowsie potrzebuje tunelu, żeby port 80 był dostępny na Twoim komputerze. Może poprosić o hasło administratora, bo port 80 jest zastrzeżony.
+
+5.7. Sprawdź:
+- http://portfolio.local: strona z wczytanymi sekcjami
+- http://portfolio.local/api/skills: JSON prosto z backendu, przez Ingress
+
+Plan kroku 6
+
+┌──────┬────────────────────────────────────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ Krok │                       Co                       │                                                Po co                                                │
+├──────┼────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 6.1  │ uporządkować Chart.yaml i values.yaml          │ czytelność, opis i wartości w jednym miejscu                                                        │
+├──────┼────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 6.2  │ dodać _helpers.tpl ze standardowymi etykietami │ etykiety app: backend mogą się pomieszać z innymi aplikacjami; standard Kubernetesa wygląda inaczej │
+├──────┼────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 6.3  │ dodać checksum/config w backendzie             │ zmiana w ConfigMapie sama zrestartuje backend                                                       │
+├──────┼────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 6.4  │ dodać resources (limity CPU i RAM)             │ jedna aplikacja nie zje całego klastra                                                              │
+├──────┼────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ 6.5  │ dodać NOTES.txt                                │ po deployu Helm wypisze, gdzie jest strona                                                          │
+└──────┴────────────────────────────────────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+Robimy po kolei, zaczynając od 6.1.
+
+6.1 Chart.yaml i values.yaml
+
+Problem w values.yaml: masz w nim ---. Ten znak rozdziela obiekty Kubernetesa w plikach z templates/. W values.yaml nie ma do tego powodu: to jeden słownik ustawień. Dziś działa, ale może zmylić inne narzędzia albo inną osobę czytającą plik. Usuń te znaki.
+
+Chart.yaml. Dopisz opis i wersję aplikacji:
+apiVersion: v2
+name: portfolio
+description: Portfolio - frontend (React), backend (Spring Boot), PostgreSQL
+type: application
+version: 0.1.0        # wersja chartu: zmieniasz, gdy zmieniasz pliki w helm/
+appVersion: "1.0.0"   # wersja aplikacji: tylko informacja, widać ją w helm list
+
+values.yaml. Ułóż ustawienia w kolejności, w jakiej ruch płynie przez aplikację, i dodaj komentarze:
+# Domena, pod którą widać stronę (Ingress)
+ingress:
+host: portfolio.local
+
+frontend:
+image: portfolio-frontend:latest   # deploy.ps1 podmienia przez --set
+replicas: 1
+
+backend:
+image: portfolio-backend:latest    # deploy.ps1 podmienia przez --set
+replicas: 1
+
+postgres:
+image: postgres:18-alpine
+storage: 1Gi
+
+# Testowa skrzynka pocztowa; na produkcji: false i prawdziwy serwer SMTP
+mailpit:
+enabled: true
+
+# Hasła: NIE wpisuj tutaj, tylko w values-local.yaml (jest w .gitignore)
+secrets:
+dbPassword: ""
+
+Komentarze w values.yaml to w praktyce dokumentacja chartu. Ktoś, kto instaluje chart, czyta właśnie ten plik, żeby wiedzieć, co może ustawić.
+
+Sprawdzenie:
+cd C:\Users\ewus9\IdeaProjects\PORTFOLIO\portfolio_deploy
+helm lint helm/portfolio -f helm/portfolio/values-local.yaml
+.\deploy.ps1
+helm lint powinien zgłosić tylko icon is recommended. Po deployu zrób helm list -n portfolio: w kolumnie APP VERSION zobaczysz 1.0.0.
+
+kubectl logs -n portfolio deployment/portfolio-backend -> spr logi
+
+
+---
+6.2 Standardowe etykiety (_helpers.tpl)
+
+Problem
+
+Teraz masz etykiety typu app: backend. Mają dwie wady:
+- Mogą się zderzyć. Jeśli w tym samym namespace zainstalujesz drugi release, np. helm install portfolio-test ..., oba Deploymenty będą miały app: backend. Service jednego release'u zacznie wtedy kierować ruch także do podów drugiego.
+- Są niestandardowe. Kubernetes ma zalecane etykiety app.kubernetes.io/.... Rozumieją je narzędzia takie jak Lens, k9s, ArgoCD czy Grafana, które według nich grupują obiekty.
+
+Etykiety powtarzają się w każdym pliku, więc definiuje się je raz, w pliku pomocniczym.
+
+Krok 1: utwórz templates/_helpers.tpl
+
+{{/*
+Etykiety do wybierania podów (selector).
+Po utworzeniu Deploymentu NIE DA SIĘ ich zmienić, dlatego są tylko te, które nigdy się nie zmieniają.
+Użycie: include "portfolio.selectorLabels" (dict "root" . "component" "backend")
+*/}}
+{{- define "portfolio.selectorLabels" -}}
+app.kubernetes.io/name: {{ .root.Chart.Name }}
+app.kubernetes.io/instance: {{ .root.Release.Name }}
+app.kubernetes.io/component: {{ .component }}
+{{- end }}
+
+{{/*
+Pełne etykiety na każdym obiekcie: selector + informacje dodatkowe.
+*/}}
+{{- define "portfolio.labels" -}}
+{{ include "portfolio.selectorLabels" . }}
+app.kubernetes.io/version: {{ .root.Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .root.Release.Service }}
+helm.sh/chart: {{ .root.Chart.Name }}-{{ .root.Chart.Version }}
+{{- end }}
+
+Co tu jest nowego:
+
+┌───────────────────────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│          Element          │                                                         Znaczenie                                                          │
+├───────────────────────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ _ na początku nazwy pliku │ Helm nie robi z tego pliku obiektu Kubernetesa, tylko wczytuje z niego definicje                                           │
+├───────────────────────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ {{/* ... */}}             │ komentarz w szablonie; nie trafia do wyniku                                                                                │
+├───────────────────────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ define "nazwa" ... end    │ definicja kawałka tekstu do wielokrotnego użytku, coś jak funkcja                                                          │
+├───────────────────────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ .root i .component        │ dane przekazane przy wywołaniu: .root to cały kontekst (.Release, .Chart, .Values), a .component to nazwa części aplikacji │
+├───────────────────────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ .Release.Service          │ zawsze Helm; informuje, kto zarządza obiektem                                                                              │
+├───────────────────────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ .Chart.AppVersion         │ 1.0.0 z Twojego Chart.yaml                                                                                                 │
+└───────────────────────────┴────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+Dlaczego w selektorze są tylko trzy etykiety: version zmienia się przy każdym wydaniu. Gdyby była w selektorze, każda zmiana wersji psułaby Deployment, bo selektora nie można zmieniać.
+
+Krok 2: użyj etykiet w backend.yaml
+
+Elementy tego wywołania:
+
+┌───────────────────────────────────────┬─────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│                Element                │                                                Znaczenie                                                │
+├───────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ include "portfolio.labels"            │ wstaw kawałek zdefiniowany w _helpers.tpl                                                               │
+├───────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ (dict "root" . "component" "backend") │ zbuduj słownik {root: cały kontekst, component: "backend"} i przekaż go do szablonu; . to cały kontekst │
+├───────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ | nindent 4                           │ dodaj nową linię i wcięcie 4 spacji przed każdą linią; liczba musi pasować do miejsca w pliku           │
+├───────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ {{-                                   │ usuń spacje i enter przed znacznikiem, żeby nie było pustej linii (nindent sam dodaje nową linię)       │
+└───────────────────────────────────────┴─────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+Wcięcia: pod metadata.labels jest 4, pod selector.matchLabels jest 6, a pod template.metadata.labels jest 8. Pomyłka o jedną spację wywoła błąd YAML.
+
+Krok 3: to samo w pozostałych plikach
+
+┌────────────────┬───────────┬─────────────────────────────────────────────┐
+│      Plik      │ component │                 Co zmienić                  │
+├────────────────┼───────────┼─────────────────────────────────────────────┤
+│ frontend.yaml  │ frontend  │ tak samo jak backend: Deployment i Service  │
+├────────────────┼───────────┼─────────────────────────────────────────────┤
+│ mailpit.yaml   │ mailpit   │ tak samo: Deployment i Service              │
+├────────────────┼───────────┼─────────────────────────────────────────────┤
+│ postgres.yaml  │ db        │ StatefulSet (selector i template) i Service │
+├────────────────┼───────────┼─────────────────────────────────────────────┤
+│ configmap.yaml │ backend   │ tylko metadata.labels                       │
+├────────────────┼───────────┼─────────────────────────────────────────────┤
+│ secret.yaml    │ secrets   │ tylko metadata.labels                       │
+├────────────────┼───────────┼─────────────────────────────────────────────┤
+│ ingress.yaml   │ ingress   │ tylko metadata.labels                       │
+└────────────────┴───────────┴─────────────────────────────────────────────┘
+
+Wszędzie usuń stare app: .... W ConfigMapie, Secrecie i Ingressie nie ma selektora, więc dochodzą tylko labels.
+
+Uwaga na IntelliJ: nie formatuj tych plików automatycznie (Ctrl+Alt+L), bo znów porozdziela {{ na { {.
+
+Krok 4: sprawdź, zanim wdrożysz
+
+helm lint helm/portfolio -f helm/portfolio/values-local.yaml
+helm template portfolio helm/portfolio -f helm/portfolio/values-local.yaml --show-only templates/backend.yaml
+--show-only wypisuje tylko jeden plik, a nie wszystkie, łącznie z Secretem. Sprawdź, czy etykiety mają właściwe wcięcia.
+
+Krok 5: wdrożenie. Tu pojawi się przeszkoda
+
+Jeśli uruchomisz teraz deploy.ps1, Helm zgłosi błąd:
+spec.selector: Invalid value: ...: field is immutable
+Selektora w Deploymencie i StatefulSecie nie można zmienić po utworzeniu. Kubernetes broni się w ten sposób przed sytuacją, w której Deployment „zgubi” własne pody. Trzeba je usunąć i utworzyć od nowa:
+
+kubectl delete deployment portfolio-frontend portfolio-backend portfolio-mailpit -n portfolio
+kubectl delete statefulset portfolio-db -n portfolio
+.\deploy.ps1
+
+Czy stracisz dane z bazy? Nie. Usunięcie StatefulSeta nie usuwa PVC data-portfolio-db-0. Nowy StatefulSet o tej samej nazwie znajdzie stary dysk i się do niego podłączy. Po deployu możesz to sprawdzić:
+kubectl exec -n portfolio portfolio-db-0 -- psql -U postgres -d portfolio -c "SELECT id FROM contact;"
+
+Wiadomości powinny nadal tam być.
+
+Dlatego w firmach ustala się etykiety na samym początku projektu. Na produkcji takie usunięcie oznacza krótką przerwę w działaniu strony. U Ciebie lokalnie to nie problem.
+
+Na koniec zobacz efekt:
+kubectl get pods -n portfolio --show-labels
+kubectl get pods -n portfolio -l app.kubernetes.io/component=backend
+Drugie polecenie pokazuje, do czego służą etykiety: wybierasz tylko pody backendu. Etykietami posługują się też Service i inne narzędzia.
+----
+
+
+Krok 6.2 jest skończony. Każdy pod ma teraz 6 etykiet z Twojego chartu.
+
+Dodatkowe etykiety, takie jak pod-template-hash, controller-revision-hash czy statefulset.kubernetes.io/pod-name, dokłada sam Kubernetes. Służą mu do rozróżniania wersji podów i nie trzeba ich nigdzie wpisywać.
+
+Na wszelki wypadek sprawdź, czy dane w bazie przetrwały usunięcie StatefulSeta:
+kubectl exec -n portfolio portfolio-db-0 -- psql -U postgres -d portfolio -c "SELECT id FROM contact;"
+
+6.3 Restart backendu po zmianie konfiguracji (checksum)
+
+Problem
+
+Backend czyta ConfigMap i Secret tylko przy starcie poda (envFrom, secretKeyRef). Jeśli zmienisz np. MAIL_HOST w ConfigMapie i zrobisz helm upgrade:
+- ConfigMap w klastrze się zmieni,
+- ale opis Deploymentu się nie zmieni, więc Kubernetes uzna, że nie ma powodu restartować podów,
+- a backend dalej będzie działał ze starymi wartościami, dopóki ktoś go ręcznie nie zrestartuje.
+
+Na razie tego nie widać, bo deploy.ps1 przy każdym uruchomieniu daje nowy tag obrazu i to wymusza restart. Problem pojawi się, gdy zmienisz tylko wartości, a obraz zostanie ten sam. Tak jest np. na produkcji, gdzie zmienia się hasło do maila bez nowej wersji kodu.
+
+Rozwiązanie
+
+W szablonie poda dodaje się adnotację z „odciskiem palca” (sumą kontrolną SHA-256) ConfigMapy i Secretu. Gdy zmieni się treść któregoś z nich, zmieni się suma, a więc i opis poda. Kubernetes zrobi wtedy restart sam.
+
+W backend.yaml, w template.metadata, dodaj annotations pod labels:
+
+template:
+metadata:
+labels:
+{{- include "portfolio.labels" (dict "root" . "component" "backend") | nindent 8 }}
+annotations:
+checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+spec:
+
+Co oznaczają poszczególne części:
+
+┌─────────────────────────────┬──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│          Fragment           │                                            Znaczenie                                             │
+├─────────────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ annotations                 │ jak etykiety, ale tylko informacyjne; nie służą do wybierania obiektów (selektory ich nie widzą) │
+├─────────────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ checksum/config             │ dowolna nazwa adnotacji; ta jest przyjętym zwyczajem w chartach Helma                            │
+├─────────────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ $.Template.BasePath         │ ścieżka do folderu templates w Twoim chartcie                                                    │
+├─────────────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ print ... "/configmap.yaml" │ skleja ścieżkę: .../templates/configmap.yaml                                                     │
+├─────────────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ include (...) .             │ renderuje cały plik configmap.yaml z bieżącymi wartościami                                       │
+├─────────────────────────────┼──────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ | sha256sum                 │ zamienia wynik na 64-znakowy skrót; inna treść daje inny skrót                                   │
+└─────────────────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+Wpisujemy skrót, a nie samą treść, z dwóch powodów: adnotacja z całym Secretem pokazywałaby hasło w opisie Deploymentu, a skrót niczego nie zdradza. Poza tym skrót jest krótki i ma zawsze tę samą długość.
+
+Bazie danych tego nie dodajemy. PostgreSQL czyta POSTGRES_PASSWORD tylko przy pierwszym uruchomieniu, gdy tworzy pustą bazę. Restart po zmianie hasła nic by nie dał, bo hasło trzeba wtedy zmienić w samej bazie przez SQL. W razie potrzeby pokażę Ci, jak to zrobić.
+
+Sprawdzenie
+
+helm lint helm/portfolio -f helm/portfolio/values-local.yaml
+.\deploy.ps1
+kubectl get deploy portfolio-backend -n portfolio -o jsonpath="{.spec.template.metadata.annotations}"
+Ostatnie polecenie powinno pokazać coś takiego:
+{"checksum/config":"3f2a9c...","checksum/secret":"b71e04..."}
+
+-o jsonpath=... wybiera z opisu obiektu tylko jeden fragment, a nie cały YAML.
+
+Tym razem nie trzeba niczego usuwać: adnotacje, w przeciwieństwie do selektora, można zmieniać.
+
+6.4 Limity zasobów (resources)
+
+Problem
+
+Teraz żaden pod nie ma określone, ile CPU i pamięci potrzebuje ani ile mu wolno zużyć. Powoduje to dwa kłopoty:
+- Kubernetes nie wie, gdzie zmieścić pod. Na jednym węźle (minikube) to nieistotne. W klastrze z kilkoma serwerami Kubernetes rozmieszcza pody właśnie według ich deklaracji.
+- Jedna aplikacja może zjeść wszystko. Jeśli backend ma wyciek pamięci, zabierze ją bazie i Twoim innym projektom w minikube.
+
+Dwie wartości
+
+┌──────────────────────────┬────────────────────────────────────────────┬───────────────────────────────────────────────┐
+│                          │                  requests                  │                    limits                     │
+├──────────────────────────┼────────────────────────────────────────────┼───────────────────────────────────────────────┤
+│ Znaczenie                │ „tyle potrzebuję”: gwarantowane minimum    │ „więcej nie wolno”: twardy sufit              │
+├──────────────────────────┼────────────────────────────────────────────┼───────────────────────────────────────────────┤
+│ Do czego służy           │ Kubernetes rezerwuje tyle miejsca na węźle │ ochrona przed zjedzeniem wszystkiego          │
+├──────────────────────────┼────────────────────────────────────────────┼───────────────────────────────────────────────┤
+│ Po przekroczeniu pamięci │ –                                          │ pod jest zabijany: status OOMKilled i restart │
+├──────────────────────────┼────────────────────────────────────────────┼───────────────────────────────────────────────┤
+│ Po przekroczeniu CPU     │ –                                          │ pod jest spowalniany, ale nie zabijany        │
+└──────────────────────────┴────────────────────────────────────────────┴───────────────────────────────────────────────┘
+
+Jednostki:
+- 100m to 100 milicore'ów, czyli 0,1 rdzenia procesora; 1000m = 1 rdzeń.
+- 256Mi to 256 mebibajtów, czyli w praktyce MB.
+
+Krok 1: zmierz, ile pody zużywają naprawdę
+
+W firmach najpierw się mierzy, a dopiero potem ustawia limity. Do pomiaru potrzebny jest dodatek metrics-server:
+minikube addons enable metrics-server
+Poczekaj około minuty, aż zbierze dane, i uruchom:
+kubectl top pods -n portfolio
+Zobaczysz np.:
+NAME                                 CPU(cores)   MEMORY(bytes)
+portfolio-backend-...                5m           280Mi
+portfolio-db-0                       2m           40Mi
+...
+Wklej mi swój wynik, a dobierzemy wartości do Twoich liczb. Poniższe są typowe na start.
+
+Krok 2: wartości w values.yaml
+
+Dopisz resources do każdej sekcji:
+frontend:
+image: portfolio-frontend:latest
+replicas: 1
+resources:
+requests: { cpu: 10m, memory: 32Mi }
+limits: { memory: 64Mi }
+
+backend:
+image: portfolio-backend:latest
+replicas: 1
+resources:
+requests: { cpu: 100m, memory: 384Mi }
+limits: { memory: 768Mi }
+
+postgres:
+image: postgres:18-alpine
+storage: 1Gi
+resources:
+requests: { cpu: 50m, memory: 128Mi }
+limits: { memory: 256Mi }
+
+mailpit:
+enabled: true
+resources:
+requests: { cpu: 10m, memory: 32Mi }
+limits: { memory: 64Mi }
+{ cpu: 10m, memory: 32Mi } to ten sam słownik, który można rozpisać na dwie linie, tylko krócej.
+
+Dlaczego nie ma limitu CPU? To częsta praktyka. Limit pamięci chroni przed wyciekiem. Limit CPU głównie spowalnia, zwłaszcza Javę, która przy starcie potrzebuje dużo procesora. Z limitem CPU Spring startowałby kilka razy dłużej. requests.cpu wystarczy, żeby każdy pod dostał swoją część procesora.
+
+Krok 3: użyj tych wartości w szablonach
+
+W każdym kontenerze, czyli w backend.yaml, frontend.yaml, postgres.yaml i mailpit.yaml, dodaj resources na tym samym poziomie co image:. Przykład dla backendu:
+containers:
+- name: backend
+image: {{ .Values.backend.image }}
+imagePullPolicy: IfNotPresent
+resources:
+{{- toYaml .Values.backend.resources | nindent 12 }}
+ports:
+- containerPort: 8080
+W pozostałych plikach zamień .Values.backend na .Values.frontend, .Values.postgres albo .Values.mailpit.
+
+Co tu jest nowego:
+
+┌────────────┬───────────────────────────────────────────────────────────────────────────────────────┐
+│  Element   │                                       Znaczenie                                       │
+├────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
+│ toYaml     │ zamienia fragment values.yaml z powrotem na tekst YAML, w całości z requests i limits │
+├────────────┼───────────────────────────────────────────────────────────────────────────────────────┤
+│ nindent 12 │ resources: ma 10 spacji wcięcia, więc zawartość dostaje 12                            │
+└────────────┴───────────────────────────────────────────────────────────────────────────────────────┘
+
+Dzięki toYaml w szablonie nie trzeba wypisywać każdego pola osobno. Wszystko, co wpiszesz w values.yaml, trafi do Kubernetesa.
+
+Krok 4: sprawdź i wdróż
+
+helm lint .\helm\portfolio\ -f .\helm\portfolio\values-local.yaml
+helm template portfolio .\helm\portfolio\ -f .\helm\portfolio\values-local.yaml --show-only templates/backend.yaml
+.\deploy.ps1
+kubectl describe pod -n portfolio -l app.kubernetes.io/component=backend
+W wyniku describe znajdź sekcję:
+Limits:
+memory:  768Mi
+Requests:
+cpu:     100m
+memory:  384Mi
+
+Tym razem zrestartuje się także baza, bo zmienia się opis jej poda. Dane zostaną na PVC.
