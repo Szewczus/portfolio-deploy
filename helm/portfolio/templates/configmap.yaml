@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: "{{ .Release.Name }}-backend"
+data:
+  DB_URL: jdbc:postgresql://{{ .Release.Name }}-db:5432/portfolio
+  DB_USERNAME: postgres
+  {{- if .Values.mailpit.enabled }}
+  MAIL_HOST: "{{ .Release.Name }}-mailpit"
+  MAIL_PORT: "1025"
+  {{- end }}

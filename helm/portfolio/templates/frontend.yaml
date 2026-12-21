@@ -20,7 +20,7 @@ spec:
             - containerPort: 80
           env:
             - name: BACKEND_URL
-              value: http://localhost:8080
+              value:  http://{{ .Release.Name }}-backend:8080
 
 ---
 apiVersion: v1

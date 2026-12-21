@@ -6,3 +6,9 @@ postgres:
   storage: 1Gi
 secrets:
   dbPassword: ""
+backend:
+  image: portfolio-backend:latest
+  replicas: 1
+---
+mailpit:
+  enabled: true

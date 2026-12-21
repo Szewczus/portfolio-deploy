@@ -283,3 +283,7 @@ Na http://localhost:8081 sekcje strony powinny się teraz wczytać.
 Maile nie zostaną wysłane, bo w klastrze nie ma serwera pocztowego. Wiadomość i tak zapisze się w bazie, a w logach backendu zobaczysz błąd wysyłki. To normalne, zajmiemy się tym później.
 
 Wklej mi wynik kubectl get pods -n portfolio, a w razie problemów także logi backendu.
+
+
+---
+powershell -ExecutionPolicy Bypass -File C:\Users\ewus9\IdeaProjects\PORTFOLIO\portfolio_deploy\deploy.ps1 -> uruchimienie całościowego skryptu
