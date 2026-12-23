@@ -1,6 +1,6 @@
 ingress:
   className: traefik
-  host: portfolio.ADRES-IP.nip.io     # uzupełnisz po kroku B2.2
+  host: portfolio.16.192.226.30.nip.io     # uzupełnisz po kroku B2.2
 
 frontend:
   image: ghcr.io/szewczus/portfolio-frontend:aac23e1d49a307536104b86c998f36804d8be7a3

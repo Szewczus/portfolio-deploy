@@ -722,3 +722,37 @@ Tym razem zrestartuje się także baza, bo zmienia się opis jej poda. Dane zost
 check values:
 helm template portfolio .\helm\portfolio\ -f .\helm\portfolio\values-prod.yaml --set secrets.dbPassword=ci-only --show-only templates/ingress.yaml
 ---
+
+1. Klucz SSH
+
+1. W menu po lewej wybierz Key Pairs, potem Create key pair.
+2. Ustaw Name: portfolio-key, Type: ED25519, Format: .pem. Kliknij Create.
+3. Przenieś pobrany plik do C:\Users\ewus9\.ssh\portfolio-key.pem.
+
+2. Serwer
+
+1. W menu wybierz Instances, potem Launch instances.
+2. Ustaw:
+    - Name: portfolio
+    - AMI: Ubuntu Server 24.04 LTS, architektura 64-bit (x86)
+    - Instance type: t3.small
+    - Key pair: portfolio-key
+    - Network settings: zaznacz Allow SSH traffic from → My IP, Allow HTTPS traffic from the internet i Allow HTTP traffic from the internet
+    - Configure storage: 20 GiB gp3
+3. Kliknij Launch instance.
+
+3. Stały adres IP
+
+1. W menu wybierz Elastic IPs, potem Allocate Elastic IP address, potem Allocate.
+2. Zaznacz nowy adres i wybierz Actions → Associate Elastic IP address. Wybierz instancję portfolio i kliknij Associate.
+3. Wpisz ten adres do values-prod.yaml, np. host: portfolio.13.60.1.2.nip.io, zacommituj i zrób push.
+
+4. Test
+
+Gdy przy instancji będzie Running i 2/2 checks passed, uruchom w PowerShellu:
+ssh -i C:\Users\ewus9\.ssh\portfolio-key.pem ubuntu@ELASTIC-IP
+Na pytanie o połączenie odpowiedz yes. Jeśli pojawi się UNPROTECTED PRIVATE KEY FILE, uruchom:
+icacls C:\Users\ewus9\.ssh\portfolio-key.pem /inheritance:r /grant:r "$($env:USERNAME):R"
+i spróbuj połączyć się jeszcze raz.
+
+Napisz, gdy zobaczysz ubuntu@ip-...:~$. Wtedy zainstalujemy k3s i wdrożymy portfolio.
