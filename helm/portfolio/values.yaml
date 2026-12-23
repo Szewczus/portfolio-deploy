@@ -1,5 +1,6 @@
 # Domena, pod którą widać stronę (Ingress)
 ingress:
+  classname: nginx # minikube; na k3s: traefik
   host: portfolio.local
 
 frontend:

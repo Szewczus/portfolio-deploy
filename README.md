@@ -717,3 +717,8 @@ cpu:     100m
 memory:  384Mi
 
 Tym razem zrestartuje się także baza, bo zmienia się opis jej poda. Dane zostaną na PVC.
+
+--
+check values:
+helm template portfolio .\helm\portfolio\ -f .\helm\portfolio\values-prod.yaml --set secrets.dbPassword=ci-only --show-only templates/ingress.yaml
+---

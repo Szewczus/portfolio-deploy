@@ -5,7 +5,7 @@ metadata:
   labels:
     {{- include "portfolio.labels" (dict "root" . "component" "ingress") | nindent 4 }}
 spec:
-  ingressClassName: nginx
+  ingressClassName: {{ .Values.ingress.className }}
   rules:
     - host: {{ .Values.ingress.host | quote }}
       http:
