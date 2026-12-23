@@ -756,3 +756,106 @@ icacls C:\Users\ewus9\.ssh\portfolio-key.pem /inheritance:r /grant:r "$($env:USE
 i spróbuj połączyć się jeszcze raz.
 
 Napisz, gdy zobaczysz ubuntu@ip-...:~$. Wtedy zainstalujemy k3s i wdrożymy portfolio.
+
+B2.3 Instalacja k3s
+
+1. Aktualizacja systemu
+
+sudo apt update && sudo apt upgrade -y
+- sudo uruchamia polecenie z uprawnieniami administratora.
+- apt to menedżer pakietów Ubuntu: update pobiera listę dostępnych aktualizacji, a upgrade -y je instaluje, bez pytania o potwierdzenie.
+
+Jeśli pojawi się fioletowe okno z pytaniem o restart usług, naciśnij Enter.
+
+2. Instalacja k3s
+
+curl -sfL https://get.k3s.io | sh -
+- curl ... https://get.k3s.io pobiera oficjalny skrypt instalacyjny k3s.
+- | sh - od razu go uruchamia.
+
+Skrypt instaluje k3s jako usługę systemową, która startuje sama po restarcie serwera. Razem z nią instaluje kubectl, Traefik (Ingress Controller) i local-path, czyli dyski dla PVC zapisywane na dysku serwera. Trwa to około minuty.
+
+3. Dostęp do klastra dla Twojego użytkownika
+
+k3s zapisuje dane dostępowe do klastra (kubeconfig) w pliku, który może czytać tylko root. Skopiuj je do siebie:
+mkdir -p ~/.kube
+sudo cp /etc/rancher/k3s/k3s.yaml ~/.kube/config
+sudo chown ubuntu:ubuntu ~/.kube/config
+chmod 600 ~/.kube/config
+echo 'export KUBECONFIG=~/.kube/config' >> ~/.bashrc
+source ~/.bashrc
+
+┌───────────────────────┬──────────────────────────────────────────────────────────────────────────────────────┐
+│       Polecenie       │                                      Znaczenie                                       │
+├───────────────────────┼──────────────────────────────────────────────────────────────────────────────────────┤
+│ mkdir -p ~/.kube      │ tworzy folder .kube w Twoim katalogu domowym (~ to /home/ubuntu)                     │
+├───────────────────────┼──────────────────────────────────────────────────────────────────────────────────────┤
+│ sudo cp ...           │ kopiuje plik dostępowy                                                               │
+├───────────────────────┼──────────────────────────────────────────────────────────────────────────────────────┤
+│ chown ubuntu:ubuntu   │ zmienia właściciela kopii na Ciebie                                                  │
+├───────────────────────┼──────────────────────────────────────────────────────────────────────────────────────┤
+│ chmod 600             │ tylko Ty możesz ją czytać i zmieniać; ten plik daje pełną kontrolę nad klastrem      │
+├───────────────────────┼──────────────────────────────────────────────────────────────────────────────────────┤
+│ echo ... >> ~/.bashrc │ przy każdym logowaniu ustawia zmienną KUBECONFIG, z której korzystają kubectl i helm │
+├───────────────────────┼──────────────────────────────────────────────────────────────────────────────────────┤
+│ source ~/.bashrc      │ wczytuje to ustawienie od razu, bez ponownego logowania                              │
+└───────────────────────┴──────────────────────────────────────────────────────────────────────────────────────┘
+
+4. Sprawdzenie
+
+kubectl get nodes
+kubectl get pods -A
+Pierwsze polecenie powinno pokazać jeden węzeł ze statusem Ready. Drugie pokaże pody systemowe. Poczekaj, aż coredns, traefik, local-path-provisioner i metrics-server będą Running, a helm-install-traefik-... będzie Completed. Może to potrwać 1–2 minuty.
+
+B2.4 Deploy portfolio
+
+5. Helm
+
+sudo snap install helm --classic
+helm version
+snap to drugi menedżer pakietów w Ubuntu. Instaluje aktualną wersję Helma.
+
+6. Chart z GitHuba
+
+git clone https://github.com/Szewczus/portfolio-deploy.git
+cd portfolio-deploy
+grep host helm/portfolio/values-prod.yaml
+Ostatnie polecenie powinno pokazać host: portfolio.16.192.226.30.nip.io. Jeśli widzisz tam jeszcze ADRES-IP, zrób u siebie commit i push, a potem na serwerze git pull.
+
+7. Hasło do bazy, tylko na serwerze
+
+cat > ~/portfolio-secrets.yaml <<EOF
+secrets:
+dbPassword: "$(openssl rand -hex 24)"
+EOF
+chmod 600 ~/portfolio-secrets.yaml
+- openssl rand -hex 24 losuje bezpieczne hasło (48 znaków 0-9a-f). Same litery i cyfry nie sprawiają problemów w YAML-u.
+- cat > plik <<EOF ... EOF zapisuje tekst między EOF do pliku, z już wstawionym hasłem.
+- chmod 600: tylko Ty możesz czytać ten plik.
+
+Plik leży w katalogu domowym, poza repo, więc nigdy nie trafi do Gita. Hasło nie opuszcza serwera i nikt go nie widział, także w tej rozmowie.
+
+8. Deploy
+
+helm upgrade --install portfolio helm/portfolio \
+-n portfolio --create-namespace \
+-f helm/portfolio/values-prod.yaml \
+-f ~/portfolio-secrets.yaml \
+--wait --timeout 10m
+To samo polecenie co w deploy.ps1, tylko:
+- zamiast values-local.yaml są dwa pliki: values-prod.yaml z Gita i portfolio-secrets.yaml z hasłem,
+- nie ma --set image=..., bo obrazy z GHCR są wpisane w values-prod.yaml,
+- \ na końcu linii w Linuxie znaczy to samo, co ` w PowerShellu, czyli że polecenie ciągnie się dalej.
+
+Pierwszy deploy potrwa kilka minut, bo serwer pobiera obrazy z GHCR i Docker Huba, a Spring Boot startuje. Po zakończeniu zobaczysz swoją instrukcję z NOTES.txt.
+
+9. Test
+
+kubectl get pods -n portfolio
+Wszystkie cztery pody powinny być 1/1 Running. Potem w przeglądarce, także na telefonie, otwórz:
+http://portfolio.16.192.226.30.nip.io
+http://portfolio.16.192.226.30.nip.io/api/health
+
+Jeśli któryś pod nie będzie Running, wklej mi wynik:
+kubectl get pods -n portfolio
+kubectl describe pod -n portfolio NAZWA-PODA | tail -20

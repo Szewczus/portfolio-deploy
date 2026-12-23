@@ -6,4 +6,10 @@ frontend:
   image: ghcr.io/szewczus/portfolio-frontend:aac23e1d49a307536104b86c998f36804d8be7a3
 
 backend:
-  image: ghcr.io/szewczus/portfolio-backend:7c3d7e7dbbfae58bffa8b06709e3c0fe1447b1cc
+  image: ghcr.iopop/szewczus/portfolio-backend:7c3d7e7dbbfae58bffa8b06709e3c0fe1447b1cc
+mailpit:
+  enabled: false
+
+mail:
+  host: smtp.gmail.com
+  port: 587

@@ -34,6 +34,13 @@ spec:
                   secretKeyRef:
                     name: {{ .Release.Name }}-secrets
                     key: DB_PASSWORD
+              {{- if not .Values.mailpit.enabled }}
+              - name: MAIL_PASSWORD
+                valueFrom:
+                  secretKeyRef:
+                    name: {{ .Release.Name }}-secrets
+                    key: MAIL_PASSWORD
+              {{- end }}
           startupProbe:
             httpGet:
               path: /api/health

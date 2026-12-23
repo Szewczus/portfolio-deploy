@@ -10,4 +10,15 @@ data:
   {{- if .Values.mailpit.enabled }}
   MAIL_HOST: {{ .Release.Name }}-mailpit
   MAIL_PORT: "1025"
+  {{- else }}
+  MAIL_HOST: {{ required "Ustaw mail.host" .Values.mail.host | quote }}
+  MAIL_PORT: {{ .Values.mail.port | quote }}
+  MAIL_USERNAME: {{ required "Ustaw mail.username" .Values.mail.username | quote }}
+  MAIL_STARTTLS_REQUIRED: "true"
+  {{- end }}
+  {{- with .Values.mail.from }}
+  MAIL_FROM: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.mail.to }}
+  CONTACT_MAIL_TO: {{ . | quote }}
   {{- end }}

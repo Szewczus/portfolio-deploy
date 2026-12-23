@@ -1,6 +1,6 @@
 # Domena, pod którą widać stronę (Ingress)
 ingress:
-  classname: nginx # minikube; na k3s: traefik
+  className: nginx # minikube; na k3s: traefik
   host: portfolio.local
 
 frontend:
@@ -32,3 +32,10 @@ mailpit:
 # Hasła: NIE wpisuj tutaj, tylko w values-local.yaml (jest w .gitignore)
 secrets:
   dbPassword: ""
+  mailPassword: ""
+mail:
+  host: ""
+  port: 587
+  username: ""
+  from: ""      # nadawca maila z formularza
+  to: ""        # adres, na który przychodzą wiadomości z formularza
