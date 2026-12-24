@@ -859,3 +859,44 @@ http://portfolio.16.192.226.30.nip.io/api/health
 Jeśli któryś pod nie będzie Running, wklej mi wynik:
 kubectl get pods -n portfolio
 kubectl describe pod -n portfolio NAZWA-PODA | tail -20
+
+---
+Całość dla .dump
+
+U Ciebie (PS C:\...>):
+scp -i C:\Users\ewus9\.ssh\portfolio-key.pem C:\ścieżka\do\NAZWA.dump ubuntu@16.192.226.30:~/
+
+Na serwerze:
+# 1. kopia obecnej bazy, na wszelki wypadek
+kubectl exec -n portfolio portfolio-db-0 -- pg_dump -U postgres -d portfolio -Fc > ~/backup-before-restore.dump
+
+# 2. zatrzymaj backend
+kubectl scale deployment portfolio-backend -n portfolio --replicas=0
+
+# 3. wyczyść bazę
+kubectl exec -n portfolio portfolio-db-0 -- psql -U postgres -d postgres \
+-c "DROP DATABASE portfolio;" -c "CREATE DATABASE portfolio;"
+
+# 4. wgraj dump
+kubectl exec -i -n portfolio portfolio-db-0 -- pg_restore -U postgres -d portfolio --no-owner --no-privileges < ~/NAZWA.dump
+
+# 5. uruchom backend
+kubectl scale deployment portfolio-backend -n portfolio --replicas=1
+kubectl get pods -n portfolio -w
+
+┌─────────────────┬───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│      Opcja      │                                                                   Znaczenie                                                                   │
+├─────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ -Fc (w kroku 1) │ kopia też w formacie custom, żeby w razie potrzeby przywrócić ją tym samym pg_restore                                                         │
+├─────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ --no-owner      │ nie ustawiaj właścicieli tabel z dumpa; tabele należą do użytkownika, który wgrywa, czyli postgres                                            │
+├─────────────────┼───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ --no-privileges │ pomiń uprawnienia (GRANT) z dumpa; jeśli dump powstał na innej bazie z innymi użytkownikami, nie będzie błędów typu role "..." does not exist │
+└─────────────────┴───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+
+Ostrzeżenia w kroku 4: pg_restore może wypisać kilka linii WARNING albo errors ignored on restore. Zwykle chodzi o rzeczy, które już istnieją, np. schemat public. Wklej mi wynik, a ocenię, czy to coś ważnego.
+
+Sprawdzenie, czy dane są:
+kubectl exec -n portfolio portfolio-db-0 -- psql -U postgres -d portfolio -c "\dt"
+kubectl exec -n portfolio portfolio-db-0 -- psql -U postgres -d portfolio -c "SELECT count(*) FROM contact;"
+Potem otwórz stronę i zobacz, czy treść wygląda jak u Ciebie lokalnie.
