@@ -18,3 +18,10 @@ app.kubernetes.io/version: {{ .root.Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 helm.sh/chart: {{ .root.Chart.Name }}-{{ .root.Chart.Version }}
 {{- end }}
+
+{{/*
+Nazwa Secretu z hasłami: gotowy (existingSecret) albo ten tworzony przez chart.
+*/}}
+{{- define "portfolio.secretName" -}}
+{{- .Values.existingSecret | default (printf "%s-secrets" .Release.Name) -}}
+{{- end }}

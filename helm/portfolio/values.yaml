@@ -29,6 +29,9 @@ mailpit:
   resources:
     requests: { cpu: 10m, memory: 16Mi }
     limits: { memory: 64Mi }
+# Gotowy Secret utworzony ręcznie w klastrze (np. dla ArgoCD).
+# Gdy ustawiony, chart NIE tworzy własnego Secretu i nie potrzebuje secrets.*
+existingSecret: ""
 # Hasła: NIE wpisuj tutaj, tylko w values-local.yaml (jest w .gitignore)
 secrets:
   dbPassword: ""

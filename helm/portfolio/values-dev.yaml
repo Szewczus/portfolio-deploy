@@ -1,0 +1,14 @@
+ingress:
+  className: nginx
+  host: portfolio-dev.127.0.0.1.nip.io
+
+frontend:
+  image: ghcr.io/szewczus/portfolio-frontend:7c761c54933b1979d1c53d7bbe98b52d864cd636
+
+backend:
+  image: ghcr.io/szewczus/portfolio-backend:38e898f2b89d7a37e01e8ad0fd7c361fc9219e59
+
+mailpit:
+  enabled: true
+
+existingSecret: portfolio-secrets

@@ -900,3 +900,64 @@ Sprawdzenie, czy dane są:
 kubectl exec -n portfolio portfolio-db-0 -- psql -U postgres -d portfolio -c "\dt"
 kubectl exec -n portfolio portfolio-db-0 -- psql -U postgres -d portfolio -c "SELECT count(*) FROM contact;"
 Potem otwórz stronę i zobacz, czy treść wygląda jak u Ciebie lokalnie.
+
+-----
+DEPLOY ARGOCD on local minikube
+Krok 1.1: namespace i instalacja
+
+W PowerShellu, w dowolnym folderze:
+
+kubectl create namespace argocd
+kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+
+- create namespace argocd: ArgoCD dostaje osobną „szufladę”, oddzieloną od portfolio i od Twoich innych aplikacji w default.
+- apply -f https://...install.yaml: oficjalny plik instalacyjny ArgoCD w najnowszej stabilnej wersji. Zawiera Deploymenty, Serwisy, uprawnienia (RBAC) i CRD, czyli nowe typy zasobów Kubernetesa, m.in. Application. Dzięki nim w kolejnym kroku opiszesz aplikację w YAML-u tak jak Deployment.
+- --server-side --force-conflicts: CRD ArgoCD są za duże dla zwykłego kubectl apply, które zapisuje kopię całego zasobu w adnotacji. Tryb server-side omija ten limit. Tak zaleca dokumentacja ArgoCD.
+
+Krok 1.2: czekamy, aż pody wstaną
+
+kubectl get pods -n argocd -w
+
+-w (watch) odświeża listę na bieżąco. Gdy wszystkie mają Running i 1/1, wyjdź przez Ctrl+C. Pobieranie obrazów zajmie 1–3 minuty.
+
+Co to za pody:
+
+┌──────────────────────────────────┬────────────────────────────────────────────────────────────────────┐
+│               Pod                │                                Rola                                │
+├──────────────────────────────────┼────────────────────────────────────────────────────────────────────┤
+│ argocd-server                    │ interfejs WWW i API, tu się logujesz                               │
+├──────────────────────────────────┼────────────────────────────────────────────────────────────────────┤
+│ argocd-repo-server               │ klonuje repo z GitHuba i renderuje chart, czyli robi helm template │
+├──────────────────────────────────┼────────────────────────────────────────────────────────────────────┤
+│ argocd-application-controller    │ porównuje wynik z klastrem i wdraża różnice; to serce ArgoCD       │
+├──────────────────────────────────┼────────────────────────────────────────────────────────────────────┤
+│ argocd-redis                     │ pamięć podręczna                                                   │
+├──────────────────────────────────┼────────────────────────────────────────────────────────────────────┤
+│ argocd-dex-server                │ logowanie przez SSO (GitHub, Google), teraz nieużywane             │
+├──────────────────────────────────┼────────────────────────────────────────────────────────────────────┤
+│ argocd-applicationset-controller │ tworzy wiele aplikacji z jednego wzoru, np. dev i prod             │
+├──────────────────────────────────┼────────────────────────────────────────────────────────────────────┤
+│ argocd-notifications-controller  │ powiadomienia, np. na Slacka                                       │
+└──────────────────────────────────┴────────────────────────────────────────────────────────────────────┘
+
+Krok 1.3: hasło admina
+
+ArgoCD przy instalacji generuje losowe hasło i zapisuje je w Secrecie. Sekrety są zakodowane w base64, więc trzeba je odkodować:
+
+$p = kubectl get secret argocd-initial-admin-secret -n argocd -o jsonpath="{.data.password}"
+[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p))
+
+- Pierwsza linia pobiera samo pole password z Secretu.
+- Druga dekoduje je z base64 do zwykłego tekstu.
+
+Nie wklejaj mi tego hasła. Zapisz je u siebie.
+
+Krok 1.4: wejście do interfejsu
+
+W osobnym oknie PowerShella, bo to polecenie działa, dopóki go nie przerwiesz:
+
+kubectl port-forward svc/argocd-server -n argocd 8443:443
+
+Otwórz https://localhost:8443:
+- Przeglądarka ostrzeże o certyfikacie, bo ArgoCD ma certyfikat self-signed. Na localhoście to normalne: Zaawansowane → Przejdź do localhost.
+- Login: admin, hasło z kroku 1.3.
