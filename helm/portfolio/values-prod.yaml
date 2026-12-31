@@ -3,7 +3,7 @@ ingress:
   host: portfolio.16.192.226.30.nip.io     # uzupełnisz po kroku B2.2
 
 frontend:
-  image: ghcr.io/szewczus/portfolio-frontend:1de2fc5c8f29ef17477880a316664d2edd1ec66b
+  image: ghcr.io/szewczus/portfolio-frontend:7c761c54933b1979d1c53d7bbe98b52d864cd636
 
 backend:
   image: ghcr.io/szewczus/portfolio-backend:7c3d7e7dbbfae58bffa8b06709e3c0fe1447b1cc
