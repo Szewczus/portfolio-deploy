@@ -961,3 +961,64 @@ kubectl port-forward svc/argocd-server -n argocd 8443:443
 Otwórz https://localhost:8443:
 - Przeglądarka ostrzeże o certyfikacie, bo ArgoCD ma certyfikat self-signed. Na localhoście to normalne: Zaawansowane → Przejdź do localhost.
 - Login: admin, hasło z kroku 1.3.
+- ----
+
+Krok 2.3: namespace i Secret dla dev
+
+kubectl create namespace portfolio-dev
+$b = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+$pw = ($b | ForEach-Object { $_.ToString('x2') }) -join ''
+kubectl create secret generic portfolio-secrets -n portfolio-dev --from-literal=DB_PASSWORD=$pw
+- Druga i trzecia linia generują losowe hasło (48 znaków hex), tak jak openssl rand -hex 24 na serwerze.
+- create secret generic tworzy Secret z kluczem DB_PASSWORD bezpośrednio w klastrze, z pominięciem Gita.
+- Hasła nie musisz znać. Postgres i backend biorą je z Secretu.
+
+Krok 2.4: definicja aplikacji ArgoCD
+
+Nowy plik w repo: portfolio_deploy/argocd/portfolio-dev.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+name: portfolio-dev
+namespace: argocd
+spec:
+project: default
+source:
+repoURL: https://github.com/Szewczus/portfolio-deploy.git
+targetRevision: main
+path: helm/portfolio
+helm:
+releaseName: portfolio
+valueFiles:
+- values-dev.yaml
+destination:
+server: https://kubernetes.default.svc
+namespace: portfolio-dev
+
+┌────────────────────────────────────────┬─────────────────────────────────────────────────────────────────────────────┐
+│                  Pole                  │                                  Znaczenie                                  │
+├────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+│ kind: Application                      │ nowy typ zasobu dodany przez ArgoCD (CRD z kroku 1.1)                       │
+├────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+│ repoURL, targetRevision, path          │ skąd brać chart: repo, gałąź main, folder                                   │
+├────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+│ valueFiles                             │ jak -f values-dev.yaml w helmie                                             │
+├────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+│ releaseName: portfolio                 │ zasoby będą się nazywać portfolio-backend itd.                              │
+├────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+│ server: https://kubernetes.default.svc │ „ten sam klaster, w którym działa ArgoCD”                                   │
+├────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────────────┤
+│ brak syncPolicy                        │ Manual sync: ArgoCD pokaże różnice, ale nic nie zrobi, dopóki nie klikniesz │
+└────────────────────────────────────────┴─────────────────────────────────────────────────────────────────────────────┘
+
+Repo jest publiczne, więc ArgoCD nie potrzebuje do niego hasła.
+
+kubectl apply -f .\argocd\portfolio-dev.yaml
+git add argocd; git commit -m "6 - ArgoCD application portfolio-dev"; git push
+
+Krok 2.5: pierwszy Sync w interfejsie
+
+1. Odśwież https://localhost:8443. Pojawi się kafelek portfolio-dev ze statusem OutOfSync (żółty), bo w Gicie są zasoby, których nie ma w klastrze.
+2. Kliknij kafelek. Zobaczysz drzewko: Deploymenty, StatefulSet, Serwisy, Ingress, ConfigMap.
+3. Kliknij SYNC → SYNCHRONIZE.
+4. Obserwuj, jak zasoby robią się zielone. Status ma przejść na Synced i Healthy
