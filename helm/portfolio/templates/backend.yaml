@@ -47,9 +47,10 @@ spec:
               port: 8080
             periodSeconds: 2
             failureThreshold: 60
+          # Spring Boot Actuator: on Kubernetes it turns on /actuator/health/readiness by itself
           readinessProbe:
             httpGet:
-              path: /api/health
+              path: /actuator/health/readiness
               port: 8080
 ---
 apiVersion: v1
